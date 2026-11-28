@@ -1,11 +1,10 @@
-
 provider "aws" {
   region = "ap-south-1"
 }
 
 locals {
   cluster_name = "cluster1"
-  k8s_version  = "1.35"
+  k8s_version  = "1.35" # must match a version Canonical publishes an Ubuntu EKS AMI for (see note below)
   ubuntu_ver   = "24.04"
 }
 
@@ -106,7 +105,7 @@ resource "aws_iam_role_policy_attachment" "worker_AmazonEC2ContainerRegistryRead
 }
 
 ########################
-# Ubuntu AMI
+# Ubuntu AMI (Canonical official EKS image)
 ########################
 data "aws_ssm_parameter" "ubuntu_eks_ami" {
   name = "/aws/service/canonical/ubuntu/eks/${local.ubuntu_ver}/${local.k8s_version}/stable/current/amd64/hvm/ebs-gp3/ami-id"
@@ -116,10 +115,11 @@ data "aws_ssm_parameter" "ubuntu_eks_ami" {
 # Launch template
 ########################
 resource "aws_launch_template" "ubuntu_nodes" {
-  name_prefix  = "eks-ubuntu-"
-  image_id     = data.aws_ssm_parameter.ubuntu_eks_ami.value
+  name_prefix   = "eks-ubuntu-"
+  image_id      = data.aws_ssm_parameter.ubuntu_eks_ami.value
   instance_type = "c7i-flex.large"
 
+  # Custom AMI => you must supply the bootstrap yourself
   user_data = base64encode(<<-EOF
     #!/bin/bash
     set -ex
@@ -128,8 +128,7 @@ resource "aws_launch_template" "ubuntu_nodes" {
   )
 
   block_device_mappings {
-    device_name = "/dev/sda1"
-
+    device_name = "/dev/sda1" # Ubuntu root device
     ebs {
       volume_size           = 30
       volume_type           = "gp3"
@@ -140,7 +139,7 @@ resource "aws_launch_template" "ubuntu_nodes" {
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 2
+    http_put_response_hop_limit = 2 # needed so pods can reach IMDS
   }
 
   tag_specifications {
@@ -152,7 +151,7 @@ resource "aws_launch_template" "ubuntu_nodes" {
 }
 
 ########################
-# Managed node group
+# Managed node group (Ubuntu)
 ########################
 resource "aws_eks_node_group" "worker_nodes" {
   cluster_name    = aws_eks_cluster.cluster1.name
@@ -160,6 +159,8 @@ resource "aws_eks_node_group" "worker_nodes" {
   node_role_arn   = aws_iam_role.worker_nodes.arn
   subnet_ids      = data.aws_subnets.default.ids
 
+  # Do NOT set ami_type / instance_types / disk_size here;
+  # they come from the launch template.
   launch_template {
     id      = aws_launch_template.ubuntu_nodes.id
     version = aws_launch_template.ubuntu_nodes.latest_version
@@ -182,9 +183,6 @@ resource "aws_eks_node_group" "worker_nodes" {
   ]
 }
 
-########################
-# Output
-########################
 output "update_kubeconfig" {
   value = "aws eks update-kubeconfig --region ap-south-1 --name ${aws_eks_cluster.cluster1.name}"
 }
