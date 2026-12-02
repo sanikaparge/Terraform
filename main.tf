@@ -9,7 +9,7 @@ terraform {
   }
 
   backend "s3" {
-    bucket       = "here is sanikaap new bucket"
+    bucket       = "sanikaap-eks-tfstate-2026"
     key          = "eks/terraform.tfstate"
     region       = "ap-south-1"
     use_lockfile = true
